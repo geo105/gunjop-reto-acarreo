@@ -17,7 +17,7 @@ D = RAIZ / "data"
 OUT = RAIZ / "docs"
 OUT.mkdir(exist_ok=True)
 
-NOMINAL = 234.954       # t (259 short tons * 0.90716 = 234.954 t, constante exacta de ciclos.toneladas)
+NOMINAL = 234.954       # t: constante exacta de ciclos.toneladas (hipótesis: capacidad nominal ~259 short tons)
 BAJO_DEFAULT = 200.0    # t: umbral inicial de alerta de subcarga (editable en vivo en la interfaz)
 LIM_110 = round(1.10 * NOMINAL, 1)  # 258.4 t (política 10/10/20: máx 10% de viajes sobre este valor)
 LIM_120 = round(1.20 * NOMINAL, 1)  # 281.9 t (política 10/10/20: 0% de viajes sobre este valor)
@@ -47,19 +47,21 @@ vr_all = c.loc[c.toneladas_reales > 0, "toneladas_reales"]
 desp, sens = float(v.toneladas.sum()), float(v.toneladas_reales.sum())
 fr = v[v.pala == "FR01"]
 nfr = v[v.pala != "FR01"]
+fr_all = c[c.pala == "FR01"]
+nfr_all = c[c.pala != "FR01"]
 med_flota = float(nfr.toneladas_reales.median())
 deficit_fr = float((med_flota - fr.toneladas_reales).clip(lower=0).sum())
 sin_desp_real = c[c.toneladas.isna() & (c.toneladas_reales > 0)]
 
 k = {
-    "nominal_t": NOMINAL,
+    "constante_formula_t": NOMINAL,
     "n": int(len(v)),
     "n_total": int(len(c)),
     "n_toneladas_nn": int(len(nn)),
-    "err_formula_max": float(np.max(np.abs(nn.toneladas - (NOMINAL - 0.10 * nn.x_inicial)))),
+    "n_terminan_en_4": int((((nn.toneladas * 1000).round().astype(int) % 10) == 4).sum()),
     "corr_desp_sens": float(c[["toneladas", "toneladas_reales"]].corr().iloc[0, 1]),
-    "pct_x_igual_sensor": float((ambos.x_inicial == ambos.toneladas_reales.round(1)).mean()),
-    "n_x_igual_sensor": int((ambos.x_inicial == ambos.toneladas_reales.round(1)).sum()),
+    "pct_x_igual_sensor": float((v.x_inicial == v.toneladas_reales.round(1)).mean()),
+    "n_x_igual_sensor": int((v.x_inicial == v.toneladas_reales.round(1)).sum()),
     "n_falso_235": int((nn.x_inicial == 0).sum()),
     "n_sin_despacho_con_carga": int(len(sin_desp_real)),
     "kt_sin_despacho": float(sin_desp_real.toneladas_reales.sum() / 1e3),
@@ -83,11 +85,11 @@ k = {
     "fr_desp_mean": float(fr.toneladas.mean()),
     "nfr_desp_mean": float(nfr.toneladas.mean()),
     "fr_n": int(len(fr)),
-    "fr_tcarga": float(fr.t_carga.median()),
-    "otras_tcarga": float(nfr.t_carga.median()),
+    "fr_tcarga": float(fr_all.t_carga.median()),
+    "otras_tcarga": float(nfr_all.t_carga.median()),
     "nfr_pct": float(nfr.toneladas_reales.sum() / nfr.toneladas.sum() - 1.0),
     "fr_viajes": deficit_fr / med_flota,
-    "fr_horas": (deficit_fr / med_flota) * float(fr.t_ciclo.median()) / 60.0,
+    "fr_horas": (deficit_fr / med_flota) * float(fr_all.t_ciclo.median()) / 60.0,
 }
 
 figs = []
@@ -102,12 +104,12 @@ f1 = go.Figure()
 f1.add_bar(x=centros, y=h_desp, width=1.9, name="Despacho (234,954 − 0,10·X)", marker_color=GRIS, opacity=0.78)
 f1.add_bar(x=centros, y=h_sens, width=1.9, name="Sensor de carga (toneladas_reales)", marker_color=AZUL, opacity=0.78)
 f1.add_vline(x=NOMINAL, line_dash="dash", line_color=VERDE, line_width=2,
-             annotation_text=f"Nominal {NOMINAL:.1f} t", annotation_position="top left")
+             annotation_text=f"Constante {NOMINAL:.1f} t", annotation_position="top left")
 f1.add_vline(x=1.10 * NOMINAL, line_dash="dot", line_color=NARANJA, line_width=2,
              annotation_text=f"110% ({1.10 * NOMINAL:.1f} t)", annotation_position="top right")
 f1.update_layout(
     barmode="overlay",
-    title="1. Distribución por viaje: la media del sensor (234,6 t) coincide con el nominal; el despacho cae a ~211,5 t",
+    title="1. Distribución por viaje: el sensor centra en ~236 t (media 234,6 t); el despacho cae a ~211,5 t",
     xaxis_title="Toneladas por viaje (agrupado en intervalos de 2 t)",
     yaxis_title="Cantidad de viajes",
     legend=dict(orientation="h", y=-0.22),
@@ -190,7 +192,8 @@ f3.update_layout(
 )
 figs.append(f3)
 
-# 4. Brecha y tiempos de carguío por pala
+# 4. Brecha y tiempos de carguío por pala (tcarga sobre todos los ciclos de cada pala)
+tcarga_pala = c.groupby("pala")["t_carga"].median()
 p = (
     v.groupby("pala")
     .apply(
@@ -198,14 +201,14 @@ p = (
             {
                 "dif": g.toneladas_reales.sum() / g.toneladas.sum() - 1.0,
                 "bajo": (g.toneladas_reales < BAJO_DEFAULT).mean(),
-                "tcarga": g.t_carga.median(),
                 "n": len(g),
             }
         ),
         include_groups=False,
     )
-    .sort_values("dif")
 )
+p["tcarga"] = tcarga_pala.reindex(p.index)
+p = p.sort_values("dif")
 f4 = make_subplots(
     rows=1,
     cols=2,
@@ -244,7 +247,7 @@ f4.add_bar(
 f4.update_xaxes(range=[-12, 18], title_text="Diferencia %", row=1, col=1)
 f4.update_xaxes(title_text="Minutos / Porcentaje (%)", row=1, col=2)
 f4.update_layout(
-    title="4. Desempeño por pala: FR01 (ripios) carga menos y tarda casi el doble (9,9 min vs 5,5 min)",
+    title="4. Desempeño por pala: FR01 (ripios) carga menos y tarda casi el doble (9,8 min vs 5,5 min)",
     barmode="group",
     height=460,
     legend=dict(orientation="h", y=-0.2),
@@ -458,24 +461,24 @@ HTML = f"""<!DOCTYPE html>
 <div class="resumen">
   <h2>En pocas palabras (resumen ejecutivo)</h2>
   <ul>
-    <li><b>El despacho no está usando la carga real:</b> el 100&nbsp;% de los registros de <code>toneladas</code> proviene de la fórmula mal configurada <code>234,954 − 0,10 × X</code>, que le <b>resta</b> el 10&nbsp;% de la lectura inicial de carga (<code>X</code>) al factor nominal fijo del camión (<code>234,954 t</code> ≈ 259 toneladas cortas).</li>
-    <li><b>El efecto es de +197,8 mil toneladas (+10,8&nbsp;%) en un mes:</b> el despacho reporta <b>{num(k['desp_kt'])} kt</b> (~211,5 t/viaje), mientras los sensores a bordo miden <b>{num(k['sens_kt'])} kt</b> (media {num(k['sens_mean'])} t; mediana {num(k['sens_med'])} t, alineada al nominal de 235 t y cumpliendo al 100&nbsp;% la política 10/10/20).</li>
-    <li><b>La fórmula oculta el cuello de botella real en FR01 (ripios):</b> como resta <code>0,10 × X</code>, mientras <i>menos</i> carga un camión, <i>más</i> toneladas le acredita el despacho. En <b>FR01</b> la carga mediana real cae a <b>{num(k['fr_med'])} t</b> y el carguío tarda <b>{num(k['fr_tcarga'])} min</b> (casi el doble que los {num(k['otras_tcarga'])} min del resto), pero en el reporte del despacho FR01 figura como la pala con mayor tonelaje por viaje ({num(k['fr_desp_mean'])} t vs {num(k['nfr_desp_mean'])} t).</li>
+    <li><b>El despacho no está usando la carga real:</b> los {num(k['n_toneladas_nn'], 0)} registros con dato en <code>toneladas</code> terminan en <code>4</code> en el tercer decimal y siguen la expresión <code>234,954 − 0,10 × X</code>, que le <b>resta</b> a la constante fija <code>234,954 t</code> el 10&nbsp;% de una variable de carga <code>X</code> (con resolución de 0,1 t, muy cercana al sensor).</li>
+    <li><b>El efecto es de +197,8 mil toneladas (+10,8&nbsp;%) en un mes:</b> el despacho reporta <b>{num(k['desp_kt'])} kt</b> (~211,5 t/viaje), mientras los sensores a bordo miden <b>{num(k['sens_kt'])} kt</b> (media {num(k['sens_mean'])} t; mediana {num(k['sens_med'])} t). Si <code>234,954 t</code> corresponde a la capacidad nominal del camión (~259 toneladas cortas), la flota además cumple la regla 10/10/20.</li>
+    <li><b>La fórmula oculta el cuello de botella real en FR01 (ripios):</b> como resta <code>0,10 × X</code>, mientras <i>menos</i> carga un camión, <i>más</i> toneladas le acredita el despacho. En <b>FR01</b> la carga mediana real cae a <b>{num(k['fr_med'])} t</b> y el carguío tarda <b>{num(k['fr_tcarga'])} min</b> (casi el doble que los {num(k['otras_tcarga'])} min del resto), pero en el reporte del despacho FR01 figura primera en tonelaje por viaje ({num(k['fr_desp_mean'])} t vs {num(k['nfr_desp_mean'])} t).</li>
     <li><b>El consumo de combustible respalda al sensor:</b> integrando el caudalímetro en la ruta principal (excluyendo sensores inoperativos y controlando por camión), el consumo sube significativamente con la carga del sensor (<code>+0,0134 L/t</code>, <i>t</i> = 3,01) y no con el despacho.</li>
     <li><b>Dos camiones tienen fallas silenciosas de instrumentación:</b> <b>CA-03</b> perdió el 62&nbsp;% de las horas de GPS/telemetría del mes, y el caudalímetro de <b>CA-04</b> murió el 27 de agosto (19 días seguidos marcando <code>0,0 L/h</code> con GPS normal).</li>
   </ul>
 </div>
 
 <div class="formula-box">
-  <b>Demostración exacta de la causa raíz (error = 0,000 t en los {num(k['n_toneladas_nn'], 0)} registros con dato):</b>
-  <code>toneladas = 234,954 − 0,10 × X</code>, donde <code>234,954 t</code> es la capacidad nominal del camión y <code>X</code> es el pesaje estático inicial al cierre del carguío (idéntico al décimo de tonelada a <code>toneladas_reales</code> en {num(k['n_x_igual_sensor'], 0)} viajes [{k['pct_x_igual_sensor']:.1%}] y con correlación +0,76). Cuando la lectura inicial falla (<code>X = 0,0 t</code>, {k['n_falso_235']} viajes), la fórmula asigna <b>234,954 t</b> (el máximo de la tabla) a viajes vacíos o sin pesaje; además hay <b>{k['n_sin_despacho_con_carga']} viajes con carga real ({num(k['kt_sin_despacho'], 2)} kt, sobre todo a chancadoras)</b> donde el despacho quedó en <code>NULL</code>.
+  <b>Evidencia no circular de la fórmula (<code>toneladas = 234,954 − 0,10 × X</code>):</b>
+  el 100&nbsp;% de los {num(k['n_toneladas_nn'], 0)} valores no nulos termina en <code>.xx4</code>, de modo que <code>X = 10 × (234,954 − toneladas)</code> siempre tiene resolución exacta de <code>0,1 t</code>; además, <code>X</code> coincide exactamente al décimo de tonelada con la columna independiente <code>toneladas_reales</code> en <b>{num(k['n_x_igual_sensor'], 0)} viajes válidos ({k['pct_x_igual_sensor']:.1%})</b>, tiene diferencia mediana <code>0,0 t</code> y correlación <b>+0,76</b> (para <code>X &gt; 0</code>). <i>Hipótesis operativa plausible:</i> <code>234,954 t</code> representa el factor nominal configurado (~259 st × 0,90716) y <code>X</code> una primera lectura del pesaje antes del valor final en <code>toneladas_reales</code>. Cuando <code>X = 0,0 t</code> ({k['n_falso_235']} viajes), la fórmula imputa <b>234,954 t</b>; y hay <b>{k['n_sin_despacho_con_carga']} viajes con carga real ({num(k['kt_sin_despacho'], 2)} kt)</b> con despacho en <code>NULL</code>.
 </div>
 
 <div class="kpis">
   <div class="k"><b>{num(k['desp_kt'])} kt</b><span>reporta el despacho (~{num(k['desp_med'])} t/viaje)</span></div>
   <div class="k"><b>{num(k['sens_kt'])} kt</b><span>miden los sensores (mediana {num(k['sens_med'])} t)</span></div>
   <div class="k alerta"><b>{num(k['dif_kt'])} kt ({pct(k['dif_pct'])})</b><span>brecha mensual por la fórmula rota</span></div>
-  <div class="k ok"><b>1,0 % &gt; 110 % · 0 % &gt; 120 %</b><span>cumple política 10/10/20 (nominal 235 t)</span></div>
+  <div class="k ok"><b>1,0 % &gt; 110 % · 0 % &gt; 120 %</b><span>10/10/20 (si nominal = 235 t; editable abajo)</span></div>
 </div>
 
 {html_figs}
@@ -545,7 +548,7 @@ HTML = f"""<!DOCTYPE html>
   <tr><td>Columna <code>cota</code> incompleta y con valores fuera de rango</td><td>100&nbsp;% nula en CA-13 y CA-23 (~64&nbsp;% global) y extremos imposibles (−1 926 m a 2 385 m).</td><td>Impide calcular pendientes reales sin un modelo digital de terreno (MDT) limpio.</td></tr>
 </table>
 
-<p class="nota">Generado de forma reproducible por <code>analisis/reporte.py</code> y respaldado por <code>sql/conciliacion.sql</code>. Privacidad: este documento contiene exclusivamente métricas agregadas (ningún registro individual crudo). Evaluación de sobrecarga basada en política estándar 10/10/20 sobre nominal de {num(NOMINAL, 3)} t.</p>
+<p class="nota">Generado de forma reproducible por <code>analisis/reporte.py</code> y respaldado por <code>sql/conciliacion.sql</code>. Privacidad: este documento contiene exclusivamente métricas agregadas (ningún registro individual crudo). La evaluación 10/10/20 usa por defecto {num(NOMINAL, 3)} t como capacidad nominal tentativa (editable en el simulador tras confirmar ficha técnica del camión).</p>
 
 <script>
 const GUARDIAS = {json.dumps(guardias_json, ensure_ascii=False)};

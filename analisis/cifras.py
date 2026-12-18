@@ -44,15 +44,15 @@ print(
     f">120% ({1.20 * NOMINAL_T:.1f} t)={(vr > 1.20 * NOMINAL_T).mean() * 100:.2f}%"
 )
 
-# FR01 y chancadoras
+# FR01 y chancadoras (tiempo de carguío sobre todos los ciclos de cada pala)
 c["t_carga"] = (c.sale_cargado - c.llega_carguio).dt.total_seconds() / 60.0
 c["t_descarga"] = (c.sale_vacio - c.llega_descarga).dt.total_seconds() / 60.0
 med_flota = nfr.toneladas_reales.median()
 deficit = (med_flota - fr.toneladas_reales).clip(lower=0).sum()
-tciclo_fr = ((fr.fin - fr.llega_carguio).dt.total_seconds() / 60.0).median()
+tciclo_fr = ((c[c.pala == "FR01"].fin - c[c.pala == "FR01"].llega_carguio).dt.total_seconds() / 60.0).median()
 print(
-    f"\nFR01: n={len(fr)}, mediana={fr.toneladas_reales.median():.1f} t, <200 t={(fr.toneladas_reales < 200).mean():.1%}, "
-    f"t_carga mediano={fr.t_carga.median():.1f} min (otras={nfr.t_carga.median():.1f} min), "
+    f"\nFR01: n_concil={len(fr)}, mediana={fr.toneladas_reales.median():.1f} t, <200 t={(fr.toneladas_reales < 200).mean():.1%}, "
+    f"t_carga mediano={c[c.pala == 'FR01'].t_carga.median():.1f} min (otras={c[c.pala != 'FR01'].t_carga.median():.1f} min), "
     f"techo teórico si alcanzara {med_flota:.1f} t: {deficit / med_flota:.0f} viajes (≈{deficit / med_flota * tciclo_fr / 60:.0f} h-camión)"
 )
 for ch in ["CHANCADORA_SUL", "CHANCADORA_OXI"]:

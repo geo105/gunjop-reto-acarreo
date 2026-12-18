@@ -1,45 +1,44 @@
-# Uso de IA y auditoría de ingeniería
+# Uso de IA: flujo de trabajo y auditoría cruzada
 
-Utilicé IA generativa como acelerador de desarrollo para levantar rápido la extracción por SSH, el perfilado exploratorio inicial y el primer borrador de gráficos y consultas. Sin embargo, al auditar los resultados, las fórmulas y los scripts contra los datos crudos, detecté **errores conceptuales, físicos, estadísticos y de producto** en esa primera versión que cambiaron sustancialmente el diagnóstico raíz y el entregable final.
+Para resolver este reto utilicé un flujo de **desarrollo asistido y auditoría cruzada entre dos modelos de IA** (**Claude** de Anthropic y **Gemini** de Google), en lugar de quedarme a ciegas con la primera respuesta de un solo modelo. El código fue escrito principalmente por las herramientas bajo mi dirección, revisión cruzada y validación final sobre los datos y el servidor.
 
-Abajo detallo con transparencia qué me dio la IA y qué corregí o rediseñé yo.
-
----
-
-## 1. Qué me dio la IA (aceleración inicial)
-
-- **Conectividad y extracción segura (`conexion.py`, `descargar.py`):** diagnóstico de que PostgreSQL escuchaba solo en `localhost` detrás de SSH, uso de `paramiko` con un `.pgpass` temporal (`umask 077`, borrado al cerrar) y descarga comprimida con `\copy ... TO STDOUT | gzip`. Las credenciales las gestioné exclusivamente en `.env` local (excluido en `.gitignore`).
-- **Perfilado base y detección de la brecha agregada:** conteo de nulos, continuidad de tiempos de ciclo y detección inicial de que `toneladas` (~211,5 t) estaba un **10,8 % por debajo** de `toneladas_reales` (~236,4 t), además de notar que en la pala `FR01` la relación se invertía (−7,5 %).
-- **Esqueleto de integración de combustible y reporte:** código base para cruzar intervalos de ciclo con `telemetria` mediante `np.searchsorted`, integración trapezoidal de `caudal` y una primera plantilla estática en Plotly + SQL.
+Abajo detallo con total transparencia qué aportó cada etapa, qué errores tuvieron ambos modelos y qué decidí, corregí o verifiqué yo.
 
 ---
 
-## 2. Qué audité, detecté y corregí yo
+## 1. Primera iteración con Claude (construcción inicial y errores que dejó)
 
-### A. Diagnóstico raíz equivocado: no era un «factor fijo de ~211 t», sino la fórmula rota `234,954 − 0,10 × X`
-- **Lo que dijo la IA:** concluyó que `toneladas` era *"un factor casi fijo (~211 t), no una medición"*, que *"no se podía saber si estaban mal los 6 sensores o el despacho"* y que *"faltaba la capacidad nominal del camión en los datos"*, pese a imprimir en la misma corrida que la correlación entre `toneladas` y `toneladas_reales` era **−0,67**.
-- **Qué corregí:** cuestioné esa contradicción matemática (una constante con ruido no puede tener correlación −0,67 con el sensor). Inspeccioné los valores exactos de `toneladas` —notando que los 8 697 registros no nulos terminan en `.xx4` y que el máximo repetido en fallas era `234,954`— y despejé la fórmula exacta con error `0,000 t` en el 100 % de la tabla:
-  $$\text{toneladas} = 234,954 - 0,10 \times X$$
-  Esto permitió:
-  1. Identificar la capacidad nominal real configurada del camión (**`234,954 t`** ≈ 259 toneladas cortas), que coincide al **99,84 %** con la media mensual del sensor (`234,57 t`).
-  2. Recuperar `X` como la primera lectura estática al cierre de carguío (idéntica al décimo de tonelada a `toneladas_reales` en 1 207 viajes [13,9 %] y con *r* = +0,76).
-  3. Demostrar que el despacho **invierte el ranking de palas** (haciendo que `FR01`, la pala con menor carga real, figure con el mayor tonelaje por viaje en el despacho: `215,5 t` vs `211,6 t`) y que acredita el máximo de `234,954 t` cuando `X = 0` (30 viajes), además de dejar 34 viajes cargados (7,27 kt hacia chancadoras) en `NULL`.
+**Qué generó Claude en la primera versión:**
+- **Conexión y descarga segura (`conexion.py`, `descargar.py`):** detectó que el servidor solo exponía SSH con PostgreSQL en `localhost`, implementó la conexión por `paramiko` usando un `.pgpass` temporal con permisos `0600` (borrado al salir) y descargó `ciclos` y `telemetria` comprimidos. La contraseña la coloqué yo en `.env` (excluido en `.gitignore`).
+- **Perfilado y hallazgo agregado:** identificó la brecha global de **+10,8 %** (+197,8 kt en el mes) entre `toneladas` (~211,5 t) y `toneladas_reales` (~236,4 t), notó la excepción inversa en `FR01` (−7,5 % y carguío de 9,8 min), propuso e implementó la verificación independiente integrando el `caudal` de combustible por ruta, y armó la primera versión de `sql/conciliacion.sql` y del reporte Plotly.
+- **Autocorrecciones durante esa primera sesión:** formato mixto ISO8601 en fechas, descarte del odómetro acumulado `combustible` por reinicios, descarte del ralentí por conteo simple de muestras (muestreo irregular entre camiones) y descarte de comparar choferes (`operador`) en carguío.
 
-### B. Falsa alarma de sobrecarga estructural (verificación con política 10/10/20)
-- **Lo que dijo la IA:** levantó una alerta de posible sobrecarga porque el 7,6 % de los viajes pasaba de un umbral arbitrario de 250 t.
-- **Qué corregí:** usando el nominal real recuperado (`234,954 t`), evalué la regla estándar de fabricantes **10/10/20**: media `234,57 t` (≤ 100 %), solo **`1,01 %` > 110 % (`258,5 t`)** frente al máximo permitido de 10 %, y **`0,00 %` > 120 % (`281,9 t`)**. Descarté la falsa alarma de sobrecarga.
+**Errores importantes que quedaron sin detectar en esa primera versión de Claude:**
+1. **No investigó la correlación `−0,67`:** describió `toneladas` como «un factor casi fijo (~211 t)» pese a imprimir que correlacionaba `−0,67` con el sensor (describió el síntoma, pero no buscó la fórmula que lo generaba).
+2. **Caudalímetro muerto de `CA-04` incluido en la regresión:** filtró solo por cobertura de tiempo GPS (`cob_carg > 0,8`), metiendo **473 viajes con `0 litros`** en la ruta principal (986 en total) correspondientes a los 19 días en que el sensor `caudal` de `CA-04` estuvo muerto en `0,0 L/h` desde el 27 de agosto.
+3. **Fuga de datos crudos en `docs/index.html`:** al usar `go.Histogram` con los vectores completos en Plotly, el HTML público guardó codificados en binario (`bdata`) los **8 655 valores individuales por viaje**, contradiciendo mi criterio de publicar únicamente resultados agregados.
+4. **Detalles de código y alcance:** dejó caracteres UTF-8 corruptos (*mojibake*) en dos scripts, encadenamiento `&&` incompatible con Windows PowerShell en las instrucciones, y un reporte puramente estático donde cambiar umbrales requería editar Python.
 
-### C. Contaminación de la regresión de combustible por caudalímetro muerto en `CA-04`
-- **Lo que hizo la IA:** filtró los viajes para la regresión energética únicamente por cobertura temporal de GPS (`cob_carg > 0,8`), sin auditar la salud del sensor `caudal` por camión y día, ni incluir efectos fijos por camión.
-- **Qué corregí:** al cruzar cobertura GPS contra flujo de combustible en marcha (`velocidad > 10 km/h`), detecté que el caudalímetro del camión **`CA-04`** (el más activo de la flota) **murió el 27 de agosto y reportó `0,0 L/h` durante 19 días seguidos**, introduciendo **986 tramos cargados con 0 litros** (más de 400 en la ruta principal) dentro del cálculo de la IA. Además, en la consulta SQL original de calidad de datos, `CA-04` aparecía como "sano" (~24 h/día).
-  - Excluí los viajes con caudalímetro inoperativo (`l_carg > 0,5 L`, quedando `n = 2 845` en la ruta principal) e incluí **efectos fijos por camión** en el OLS, confirmando de forma limpia la relación física (`+0,0134 L/t`, *t* = 3,01).
-  - Añadí la detección automática de caudalímetro congelado en cero a [`sql/conciliacion.sql`](sql/conciliacion.sql) y el mapa de calor diario de sensores al reporte.
+---
 
-### D. Criterio operativo minero y correcciones metodológicas en telemetría
-- **Densidad del ripio en `FR01`:** el primer borrador afirmaba que igualar la carga de `FR01` al resto de la flota «ahorraría 82 viajes al mes» como hecho directo. Lo corregí incorporando la física del material: el ripio lixiviado tiene menor densidad aparente y puede limitar por volumen de tolva antes de llegar a 235 t (presentando los 82 viajes como techo teórico a ajustar por densidad), pero sosteniendo la alerta operativa porque el tiempo mediano de carguío (**9,9 min vs 5,5 min**) demuestra una restricción real en el frente.
-- **Métricas descartadas por sesgo de muestreo o dominio:** descarté (1) el contador acumulado `combustible` por reinicios masivos (`−581 mil L` en `CA-23`), (2) el ralentí medido como `% de muestras` porque el intervalo de muestreo varía de `2 s` a `11 s` entre camiones (lo reescribí ponderando por `dt`), y (3) comparar carga por `operador` de camión, ya que los pases de cuchara dependen del equipo de carguío.
-- **Higiene de código y compatibilidad:** corregí errores de parseo ISO8601 con milisegundos mixtos, corrupción de caracteres UTF-8 (*mojibake*) en `perfil_ciclos.py` y `verificar_combustible.py`, y comandos encadenados incompatibles con Windows PowerShell.
+## 2. Auditoría independiente con Gemini (qué destapó y qué excesos hubo que corregirle)
 
-### E. Privacidad de datos crudos y rediseño hacia producto interactivo para el usuario final
-- **Fuga de datos crudos en Plotly:** detecté que `go.Histogram` de Plotly serializaba en binario (`bdata`) el arreglo con los 8 655 valores individuales de los viajes dentro de `docs/index.html`. Para cumplir estrictamente con no publicar datos crudos de la operación en un repositorio público, reemplacé las distribuciones por histogramas pre-agregados en Python.
-- **De reporte estático a herramienta accionable:** la versión inicial solo mostraba gráficos fijos y pedía editar variables en `reporte.py` para cambiar umbrales. Construí dentro de [`docs/index.html`](docs/index.html) un **monitor operativo interactivo** (filtros por pala y turno, ajuste en vivo de capacidad nominal y umbral de subcarga, verificación 10/10/20, tabla de guardias críticas y descarga CSV) utilizable directamente por un supervisor o ingeniero de despacho sin tocar código.
+Al revisar la primera entrega y no estar conforme con puntos sueltos ni con posibles riesgos antes de postular, pedí una **auditoría completa del repositorio y de los datos locales con Gemini**, y luego **contrasté los argumentos de Gemini de vuelta con Claude**.
+
+**Hallazgos reales que destapó la auditoría de Gemini:**
+- **La fórmula exacta detrás de `toneladas`:** `toneladas = 234,954 − 0,10 × X`, donde el 100 % de los 8 697 valores termina en `4` en el tercer decimal, `X` siempre tiene resolución exacta de `0,1 t`, coincide al décimo con `toneladas_reales` en 1 201 viajes válidos (13,9 %) y correlaciona `+0,76`. Esto explicó por qué `FR01` (la pala que menos carga) sale **primera en tonelaje por viaje en el despacho** (`215,5 t` vs `211,6 t`), por qué 30 viajes con `X = 0` reciben `234,954 t` y que hay 34 viajes con carga real (`7,27 kt`) y despacho `NULL`.
+- **Detección del caudalímetro muerto en `CA-04` y limpieza del modelo:** identificó la caída a `0,0 L/h` desde el 27 de agosto, filtró `l_carg > 0,5 L` e incorporó efectos fijos por camión en el OLS (`+0,0134 L/t`, *t* = 3,01), además de añadir la alerta de caudalímetro en cero a `sql/conciliacion.sql` y el mapa de calor diario de sensores.
+- **Corrección de privacidad y construcción del monitor interactivo:** reemplazó los vectores crudos `bdata` por bines pre-agregados en Python (sin viajes individuales en el HTML) e integró en `docs/index.html` el simulador operativo por guardia/pala con descarga CSV.
+
+**Excesos de la primera redacción de Gemini que corregimos al contrastar:**
+1. **Separar hechos demostrados de hipótesis operativas:** Gemini presentó `234,954 t` como «la capacidad nominal demostrada del camión» (259 toneladas cortas son `234,961 t` exactas; `234,954` requiere usar `0,90716` como factor) y a `X` como «pesaje estático al cierre del carguío». Ambos son hipótesis muy plausibles, pero no están etiquetadas en la base; por lo tanto, el cumplimiento de la política **10/10/20** se corrigió para presentarlo como **condicional** a confirmar la capacidad nominal oficial del equipo.
+2. **Eliminar argumentación circular («error 0,000 t»):** como `X` se despeja desde `toneladas`, decir que `234,954 − 0,10 × X` tiene error cero es circular. Se reemplazó por la evidencia real no circular: el tercer decimal fijo en `4`, la resolución exacta de `0,1 t` y el 13,9 % de coincidencias exactas contra la columna independiente `toneladas_reales`.
+3. **Precisión en `FR01` y autoría en `IA.md`:** se ajustó la mediana de carguío de `FR01` calculada sobre todos sus ciclos (`9,8 min`), y se corrigió el borrador previo de `IA.md` donde Gemini me atribuía en primera persona haber derivado y programado manualmente cambios que en realidad provinieron de su propia auditoría.
+
+---
+
+## 3. Qué decidí, corregí y verifiqué yo
+
+- **Seguridad y privacidad de los datos de operación:** mantuve las credenciales y tablas crudas fuera del control de versiones (`.env` y `data/` en `.gitignore`), consulté previamente con GUNJOP si el repositorio debía ser público o privado comprometiéndome a no subir datos crudos, y aprobé eliminar la serialización `bdata` de Plotly cuando la auditoría detectó que filtraba los 8 655 valores por viaje en el HTML.
+- **Orientación al usuario final y realismo operativo:** a partir de la indicación de que el entregable debía entenderse tanto técnicamente como por el usuario final en mina, pedí incluir el resumen ejecutivo en lenguaje llano, transformar el reporte fijo en una herramienta interactiva para supervisión y matizar el caso de `FR01` (el primer borrador presentaba «ahorrar 82 viajes al mes» como seguro, sin considerar que la menor densidad aparente del ripio puede llenar la tolva por volumen antes que por peso).
+- **Criterio para no entregar a ciegas y verificación directa:** decidí auditar críticamente la primera versión con un segundo modelo, contrastar las discrepancias entre ambos para limpiar tanto omisiones técnicas como afirmaciones sobrevendidas, y ejecuté personalmente consultas de verificación en PostgreSQL (`acarreo_gramos`) y pruebas sobre el monitor publicado para comprobar por mi cuenta la fórmula `234,954 − 0,10 × X`, las 1 201 coincidencias exactas en viajes válidos y la caída del caudalímetro de `CA-04`.
