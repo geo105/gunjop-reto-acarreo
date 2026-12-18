@@ -37,8 +37,12 @@ Al revisar la primera entrega y no estar conforme con puntos sueltos ni con posi
 
 ---
 
-## 3. Qué decidí, corregí y verifiqué yo
+## 3. Qué decidí, verifiqué y aporté yo
 
-- **Seguridad y privacidad de los datos de operación:** mantuve las credenciales y tablas crudas fuera del control de versiones (`.env` y `data/` en `.gitignore`), consulté previamente con GUNJOP si el repositorio debía ser público o privado comprometiéndome a no subir datos crudos, y aprobé eliminar la serialización `bdata` de Plotly cuando la auditoría detectó que filtraba los 8 655 valores por viaje en el HTML.
-- **Orientación al usuario final y realismo operativo:** a partir de la indicación de que el entregable debía entenderse tanto técnicamente como por el usuario final en mina, pedí incluir el resumen ejecutivo en lenguaje llano, transformar el reporte fijo en una herramienta interactiva para supervisión y matizar el caso de `FR01` (el primer borrador presentaba «ahorrar 82 viajes al mes» como seguro, sin considerar que la menor densidad aparente del ripio puede llenar la tolva por volumen antes que por peso).
-- **Criterio para no entregar a ciegas y verificación directa:** decidí auditar críticamente la primera versión con un segundo modelo, contrastar las discrepancias entre ambos para limpiar tanto omisiones técnicas como afirmaciones sobrevendidas, y ejecuté personalmente consultas de verificación en PostgreSQL (`acarreo_gramos`) y pruebas sobre el monitor publicado para comprobar por mi cuenta la fórmula `234,954 − 0,10 × X`, las 1 201 coincidencias exactas en viajes válidos y la caída del caudalímetro de `CA-04`.
+- **Seguridad y alcance.** Guardé las credenciales solo en `.env` (fuera de git). Antes de publicar, pregunté a GUNJOP si el repositorio debía ser público y me comprometí a no subir datos crudos; por eso, cuando la auditoría mostró que el HTML guardaba los 8 655 valores por viaje, aprobé corregirlo.
+- **No me quedé con la primera versión.** Le pedí a Claude que revisara si el hallazgo respondía de verdad a la consigna; de esa revisión salió el matiz de densidad en `FR01`. Después encargué una auditoría independiente a Gemini y llevé sus resultados de vuelta a Claude para contrastarlos. Así salieron tanto los errores de la primera versión como las afirmaciones exageradas de la auditoría (capacidad nominal dada como hecho, argumento circular, 9,9 min).
+- **Pensado para el usuario final.** GUNJOP pidió algo que entendieran ellos y el usuario final, así que pedí un resumen en lenguaje simple al inicio del README y del reporte.
+- **Verificación propia en el servidor (17 dic).**
+  - Corrí la consulta de coincidencias: de 8 655 viajes con despacho y sensor, en 1 201 el valor `X = 10 × (234,954 − toneladas)` es igual al sensor al décimo de tonelada.
+  - Comprobé la fórmula a mano en un viaje al azar: CA24, pala EX04, `toneladas` = 211,834 → 234,954 − 211,834 = 23,12 → × 10 = **231,2 t**, igual a `toneladas_reales` = 231,2 t. En otros viajes X y el sensor difieren (por ejemplo, 249,9 contra 261,6 t), lo que es coherente con que sean dos lecturas distintas de la carga.
+  - Corrí `sql/conciliacion.sql` completo y confirmé la alerta del caudalímetro de CA-04 en los 19 días del 27 de agosto al 14 de septiembre.
