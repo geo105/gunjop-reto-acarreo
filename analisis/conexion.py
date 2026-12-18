@@ -3,7 +3,8 @@
 La contraseña solo vive en .env (ignorado por git) y nunca se imprime.
 Uso:
     py analisis/conexion.py diag            -> qué motor de BD hay en el servidor
-    py analisis/conexion.py sql "SELECT 1"  -> corre una consulta y muestra el resultado
+    py analisis/conexion.py sql "SELECT 1"              -> corre una consulta y muestra el resultado
+    py analisis/conexion.py file sql/conciliacion.sql   -> ejecuta un archivo .sql completo
 """
 import os
 import sys
@@ -63,7 +64,10 @@ def sql(query: str) -> None:
         correr(c, "umask 077; cat > ~/.pgpass_reto", stdin_text=pgpass)
         cmd = (f"PGPASSFILE=~/.pgpass_reto psql -h localhost -U {USER} -d {DB} "
                f"-v ON_ERROR_STOP=1 -P pager=off -F $'\\t' -A")
-        print(correr(c, cmd, stdin_text=query + ";\n"))
+        q = query.strip()
+        if not q.endswith(";"):
+            q += ";"
+        print(correr(c, cmd, stdin_text=q + "\n"))
     finally:
         try:
             correr(c, "rm -f ~/.pgpass_reto")
@@ -76,3 +80,5 @@ if __name__ == "__main__":
         diag()
     elif sys.argv[1] == "sql":
         sql(sys.argv[2])
+    elif sys.argv[1] == "file":
+        sql(Path(sys.argv[2]).read_text(encoding="utf-8"))

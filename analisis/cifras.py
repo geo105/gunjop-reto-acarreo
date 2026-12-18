@@ -1,34 +1,64 @@
-import pandas as pd, numpy as np
+"""Resumen consolidado de todas las cifras reportadas en README.md y docs/index.html."""
 from pathlib import Path
-pd.set_option("display.width", 220); pd.set_option("display.max_columns", 30)
+import numpy as np
+import pandas as pd
+
+pd.set_option("display.width", 220)
+NOMINAL_T = 234.954
+
 D = Path(__file__).resolve().parents[1] / "data"
 c = pd.read_pickle(D / "ciclos_tel.pkl")
-v = c[c.toneladas.notna() & c.toneladas_reales.notna() & (c.toneladas_reales > 0)]
-print("ciclos válidos:", len(v), "de", len(c), "| sin despacho:", c.toneladas.isna().sum(), "| sin sensor:", c.toneladas_reales.isna().sum(), "| sensor=0:", (c.toneladas_reales == 0).sum())
-print("centinela 234.954 en despacho:", (c.toneladas.round(3) == 234.954).sum(), "| de esos, sensor 0 o nulo:", ((c.toneladas.round(3) == 234.954) & ((c.toneladas_reales.fillna(0)) < 5)).sum())
-print("cuando sensor<5: despacho =\n", c[c.toneladas_reales.fillna(0) < 5].toneladas.round(3).value_counts(dropna=False).head().to_string())
+c["x_inicial"] = ((NOMINAL_T - c.toneladas) * 10.0).round(1)
+
+v = c[c.toneladas.notna() & c.toneladas_reales.notna() & (c.toneladas_reales > 0)].copy()
+print(
+    f"Ciclos totales: {len(c)} | Válidos (ambos presentes y sensor > 0): {len(v)} | "
+    f"Sin despacho (NULL): {c.toneladas.isna().sum()} | Sin sensor (NULL): {c.toneladas_reales.isna().sum()} | "
+    f"Sensor = 0: {(c.toneladas_reales == 0).sum()}"
+)
+
+sin_desp_con_carga = c[c.toneladas.isna() & (c.toneladas_reales > 0)]
+print(
+    f"Viajes con carga real pero despacho NULL: {len(sin_desp_con_carga)} viajes "
+    f"({sin_desp_con_carga.toneladas_reales.sum() / 1e3:.2f} kt no registradas en despacho)"
+)
+print(
+    f"Viajes con despacho = {NOMINAL_T} t (cuando X_inicial = 0.0 t): "
+    f"{(c.toneladas.round(3) == NOMINAL_T).sum()} viajes"
+)
+
 desp, sens = v.toneladas.sum(), v.toneladas_reales.sum()
-print(f"\nMES: despacho {desp/1e3:,.1f} kt | sensor {sens/1e3:,.1f} kt | dif {(sens-desp)/1e3:,.1f} kt ({sens/desp-1:+.1%})")
-nfr = v[v.pala != "FR01"]; fr = v[v.pala == "FR01"]
-print(f"sin FR01: {nfr.toneladas_reales.sum()/nfr.toneladas.sum()-1:+.1%} | FR01: {fr.toneladas_reales.sum()/fr.toneladas.sum()-1:+.1%}")
-print("desvío del despacho: std", v.toneladas.std().round(2), " rango p5-p95", v.toneladas.quantile([.05,.95]).round(1).tolist())
-print("sensor mediana por camión:", v.groupby("camion").toneladas_reales.median().round(1).to_dict())
-print("% cargas > despacho:", (v.toneladas_reales > v.toneladas).mean().round(3))
-for thr in [200, 232.7, 250, 254]:
-    print(f"% sensor < {thr}" if thr == 200 else f"% sensor > {thr}", round(((v.toneladas_reales < thr) if thr == 200 else (v.toneladas_reales > thr)).mean()*100, 2))
-# FR01
-c["t_carga"] = (c.sale_cargado - c.llega_carguio).dt.total_seconds()/60
-print("\nt_carga mediana por pala:", c.groupby("pala").t_carga.median().round(1).to_dict())
+print(f"\nCONCILIACIÓN MES (n={len(v)}): despacho {desp / 1e3:,.1f} kt | sensor {sens / 1e3:,.1f} kt | brecha {(sens - desp) / 1e3:+,.1f} kt ({sens / desp - 1:+.1%})")
+print(f"TOTAL TABLA COMPLETA (n={len(c)}): despacho {c.toneladas.sum() / 1e3:,.1f} kt | sensor {c.toneladas_reales.sum() / 1e3:,.1f} kt | brecha {(c.toneladas_reales.sum() - c.toneladas.sum()) / 1e3:+,.1f} kt")
+
+nfr = v[v.pala != "FR01"]
+fr = v[v.pala == "FR01"]
+print(f"Sin FR01: {nfr.toneladas_reales.sum() / nfr.toneladas.sum() - 1:+.1%} | Solo FR01: {fr.toneladas_reales.sum() / fr.toneladas.sum() - 1:+.1%}")
+print(f"Inversión de ranking en despacho: promedio despacho FR01 = {fr.toneladas.mean():.2f} t vs resto de palas = {nfr.toneladas.mean():.2f} t")
+
+# Política 10/10/20
+vr = c.loc[c.toneladas_reales > 0, "toneladas_reales"]
+print(
+    f"\nPolítica 10/10/20 (nominal {NOMINAL_T} t): media={vr.mean():.2f} t | "
+    f">110% ({1.10 * NOMINAL_T:.1f} t)={(vr > 1.10 * NOMINAL_T).mean() * 100:.2f}% | "
+    f">120% ({1.20 * NOMINAL_T:.1f} t)={(vr > 1.20 * NOMINAL_T).mean() * 100:.2f}%"
+)
+
+# FR01 y chancadoras
+c["t_carga"] = (c.sale_cargado - c.llega_carguio).dt.total_seconds() / 60.0
+c["t_descarga"] = (c.sale_vacio - c.llega_descarga).dt.total_seconds() / 60.0
 med_flota = nfr.toneladas_reales.median()
 deficit = (med_flota - fr.toneladas_reales).clip(lower=0).sum()
-tciclo_fr = ((fr.fin - fr.llega_carguio).dt.total_seconds()/60).median()
-print(f"FR01: n={len(fr)}, mediana {fr.toneladas_reales.median():.1f} t, <200 t: {(fr.toneladas_reales<200).mean():.1%}, déficit vs mediana flota {med_flota:.1f}: {deficit/1e3:.1f} kt = {deficit/med_flota:.0f} viajes extra ≈ {deficit/med_flota*tciclo_fr/60:.0f} h-camión (ciclo mediano FR01 {tciclo_fr:.1f} min)")
-print("FR01 por semana: mediana", fr.groupby(fr.llega_carguio.dt.isocalendar().week).toneladas_reales.median().round(1).to_dict())
-print("FR01 por camión <200%:", fr.groupby("camion").apply(lambda g: round((g.toneladas_reales<200).mean()*100,1), include_groups=False).to_dict())
-print("FR01 por operador (n>=10) mediana:", fr.groupby("operador").toneladas_reales.agg(["count","median"]).query("count>=10").sort_values("median").round(1).to_string())
-# calidad de datos
+tciclo_fr = ((fr.fin - fr.llega_carguio).dt.total_seconds() / 60.0).median()
+print(
+    f"\nFR01: n={len(fr)}, mediana={fr.toneladas_reales.median():.1f} t, <200 t={(fr.toneladas_reales < 200).mean():.1%}, "
+    f"t_carga mediano={fr.t_carga.median():.1f} min (otras={nfr.t_carga.median():.1f} min), "
+    f"techo teórico si alcanzara {med_flota:.1f} t: {deficit / med_flota:.0f} viajes (≈{deficit / med_flota * tciclo_fr / 60:.0f} h-camión)"
+)
+for ch in ["CHANCADORA_SUL", "CHANCADORA_OXI"]:
+    gch = c[c.descarga == ch]
+    print(f"{ch}: n={len(gch)}, t_descarga mediano={gch.t_descarga.median():.2f} min, media={gch.t_descarga.mean():.2f} min, >5 min={(gch.t_descarga > 5).mean():.1%}")
+
+# Calidad de datos
 fr_norm = c.frente.dropna().str.upper().str.replace(r"[\s_]+", "-", regex=True).str.replace(r"^MJ(\d)", r"MJ-\1", regex=True)
-print("\nfrentes: nombres distintos", c.frente.nunique(), "-> tras normalizar", fr_norm.nunique())
-ds_norm = c.descarga.str.upper().str.replace(r"[\s_]+", "-", regex=True)
-print("descargas:", c.descarga.nunique(), "->", ds_norm.nunique())
-print("operadores:", c.operador.nunique())
+print(f"\nFrentes distintos: {c.frente.nunique()} -> tras normalizar: {fr_norm.nunique()}")

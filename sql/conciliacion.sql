@@ -1,42 +1,71 @@
--- Consultas para correr directamente en la base acarreo_gramos (PostgreSQL).
--- Umbrales de carga: baja < 200 t, alta > 250 t (ajustar a la capacidad nominal del camión).
+-- Consultas operativas para ejecutar directamente en PostgreSQL (base: acarreo_gramos).
+-- Parámetros de referencia hallados en los datos:
+--   Capacidad nominal del camión = 234.954 t (259 short tons)
+--   Política 10/10/20: límite 110% nominal = 258.5 t | límite 120% nominal = 281.9 t
+--   Alerta operativa de subcarga = 200.0 t (ajustar en FR01 según densidad in-situ del ripio)
 
--- 1) Conciliación diaria por pala: despacho vs sensor de carga
-SELECT date(llega_carguio)                                                   AS dia,
+-- 1) Auditoría matemática de la fórmula rota en despacho: toneladas = 234.954 - 0.10 * X
+SELECT count(*) FILTER (WHERE toneladas IS NOT NULL)                                         AS con_despacho,
+       max(abs(toneladas - (234.954 - 0.10 * round(((234.954 - toneladas) * 10)::numeric, 1)))) AS error_max_formula_t,
+       count(*) FILTER (WHERE round(((234.954 - toneladas) * 10)::numeric, 1)
+                            = round(toneladas_reales::numeric, 1))                           AS exactos_x_igual_sensor,
+       count(*) FILTER (WHERE round(toneladas::numeric, 3) = 234.954)                        AS viajes_con_falso_235t,
+       count(*) FILTER (WHERE toneladas IS NULL AND toneladas_reales > 0)                    AS viajes_reales_sin_despacho,
+       round(sum(toneladas_reales) FILTER (WHERE toneladas IS NULL AND toneladas_reales > 0)::numeric / 1000, 2) AS kt_sin_despacho
+FROM ciclos;
+
+-- 2) Conciliación diaria por pala: despacho vs pesaje inicial recuperado (X) vs sensor en marcha
+SELECT date(llega_carguio)                                                                   AS dia,
        pala,
-       count(*)                                                              AS viajes,
-       round(sum(toneladas)::numeric, 1)                                     AS t_despacho,
-       round(sum(toneladas_reales)::numeric, 1)                              AS t_sensor,
-       round(((sum(toneladas_reales) / nullif(sum(toneladas), 0)) - 1)::numeric * 100, 1) AS dif_pct,
-       round(100.0 * avg((toneladas_reales < 200)::int), 1)                  AS pct_bajo_200,
-       round(100.0 * avg((toneladas_reales > 250)::int), 1)                  AS pct_sobre_250
+       count(*)                                                                              AS viajes_totales,
+       count(*) FILTER (WHERE toneladas IS NOT NULL AND toneladas_reales > 0)                AS viajes_conciliables,
+       round(sum(toneladas) FILTER (WHERE toneladas IS NOT NULL AND toneladas_reales > 0)::numeric, 1) AS t_despacho,
+       round(sum((234.954 - toneladas) * 10) FILTER (WHERE toneladas IS NOT NULL AND toneladas_reales > 0)::numeric, 1) AS t_lectura_inicial_x,
+       round(sum(toneladas_reales) FILTER (WHERE toneladas IS NOT NULL AND toneladas_reales > 0)::numeric, 1) AS t_sensor_final,
+       round(((sum(toneladas_reales) FILTER (WHERE toneladas IS NOT NULL AND toneladas_reales > 0)
+             / nullif(sum(toneladas) FILTER (WHERE toneladas IS NOT NULL AND toneladas_reales > 0), 0)) - 1)::numeric * 100, 1) AS brecha_pct,
+       count(*) FILTER (WHERE toneladas IS NULL OR toneladas_reales IS NULL OR toneladas_reales = 0) AS viajes_anomalos
 FROM ciclos
-WHERE toneladas IS NOT NULL AND toneladas_reales > 0
 GROUP BY 1, 2
 ORDER BY 1, 2;
 
--- 2) Alerta por turno: viajes con carga baja, agrupados por pala y turno (para supervisión)
-SELECT date(llega_carguio) AS dia, turno, pala,
-       count(*) FILTER (WHERE toneladas_reales < 200)                AS viajes_bajo_200,
-       count(*)                                                      AS viajes,
-       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY toneladas_reales)::numeric, 1) AS mediana_t,
-       round(avg(extract(epoch FROM sale_cargado - llega_carguio) / 60)::numeric, 1) AS min_carguio_prom
+-- 3) Control operativo por guardia (día, turno y pala): subcarga, política 10/10/20 y demora de carguío
+SELECT date(llega_carguio)                                                                   AS dia,
+       turno,
+       pala,
+       carguio,
+       count(*)                                                                              AS viajes,
+       count(*) FILTER (WHERE toneladas_reales < 200.0)                                      AS viajes_bajo_200t,
+       round(100.0 * avg((toneladas_reales < 200.0)::int), 1)                                AS pct_bajo_200t,
+       count(*) FILTER (WHERE toneladas_reales > 258.45)                                     AS viajes_sobre_110pct,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY toneladas_reales)::numeric, 1)      AS mediana_real_t,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM sale_cargado - llega_carguio) / 60.0)::numeric, 1) AS min_carguio_med
 FROM ciclos
 WHERE toneladas_reales > 0
-GROUP BY 1, 2, 3
-HAVING count(*) FILTER (WHERE toneladas_reales < 200) > 0
-ORDER BY 1 DESC, viajes_bajo_200 DESC;
+GROUP BY 1, 2, 3, 4
+HAVING count(*) FILTER (WHERE toneladas_reales < 200.0) >= 3
+    OR count(*) FILTER (WHERE toneladas_reales > 258.45) >= 2
+ORDER BY 1 DESC, viajes_bajo_200t DESC;
 
--- 3) Calidad de datos: viajes sin carga medida y el valor que les pone el despacho
-SELECT round(toneladas::numeric, 3) AS t_despacho, count(*) AS viajes
-FROM ciclos
-WHERE toneladas_reales IS NULL OR toneladas_reales < 5
-GROUP BY 1 ORDER BY 2 DESC;
-
--- 4) Calidad de datos: horas con telemetría por camión y día (huecos > 5 min no cuentan)
+-- 4) Salud de instrumentación por camión y día: cobertura GPS + estado del caudalímetro en marcha
+--    Detecta tanto apagones de telemetría (CA-03) como sensores de caudal congelados en 0 (CA-04 desde 27-ago).
 WITH t AS (
-  SELECT camion, fecha_hora,
+  SELECT camion,
+         fecha_hora,
+         velocidad,
+         caudal,
          extract(epoch FROM fecha_hora - lag(fecha_hora) OVER (PARTITION BY camion ORDER BY fecha_hora)) AS dt
-  FROM telemetria)
-SELECT camion, date(fecha_hora) AS dia, round((sum(dt) FILTER (WHERE dt <= 300) / 3600)::numeric, 1) AS horas_con_dato
-FROM t GROUP BY 1, 2 ORDER BY 1, 2;
+  FROM telemetria
+)
+SELECT camion,
+       date(fecha_hora)                                                                      AS dia,
+       round((sum(dt) FILTER (WHERE dt > 0 AND dt <= 300) / 3600.0)::numeric, 1)             AS horas_gps_activo,
+       round(100.0 * avg((caudal > 0.5)::int) FILTER (WHERE velocidad > 10.0), 0)            AS pct_caudal_activo_en_marcha,
+       CASE
+         WHEN coalesce(sum(dt) FILTER (WHERE dt > 0 AND dt <= 300) / 3600.0, 0) < 12 THEN 'ALERTA_GPS_TELEMETRIA'
+         WHEN coalesce(avg((caudal > 0.5)::int) FILTER (WHERE velocidad > 10.0), 0) < 0.10 THEN 'ALERTA_CAUDALIMETRO_EN_CERO'
+         ELSE 'OK'
+       END                                                                                   AS estado_instrumentacion
+FROM t
+GROUP BY 1, 2
+ORDER BY 1, 2;
