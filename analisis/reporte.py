@@ -90,9 +90,16 @@ HTML = f"""<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name
 h1{{font-size:28px;margin-bottom:4px}}.sub{{color:#4b5563;margin-top:0}}.kpis{{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:20px 0}}
 .k{{border:1px solid #e5e7eb;border-radius:10px;padding:14px}}.k b{{display:block;font-size:26px}}.k span{{color:#4b5563;font-size:14px}}
 .fig{{margin:28px 0}}table{{border-collapse:collapse;width:100%;font-size:14px}}td,th{{border-bottom:1px solid #e5e7eb;padding:8px;text-align:left;vertical-align:top}}
-.acc li{{margin-bottom:8px}}.nota{{color:#6b7280;font-size:13px}}</style></head><body>
+.acc li{{margin-bottom:8px}}.nota{{color:#6b7280;font-size:13px}}
+.resumen{{background:#f3f4f6;border-left:4px solid {AZUL};border-radius:8px;padding:14px 18px;margin:18px 0}}.resumen h2{{margin:0 0 6px;font-size:19px}}.resumen li{{margin-bottom:6px}}</style></head><body>
 <h1>El despacho no está midiendo las toneladas que mueven los camiones</h1>
 <p class="sub">Acarreo, 6 camiones, 15 ago – 14 sep 2026 · {k['n']:,} viajes con despacho y sensor válidos (de {k['n_total']:,})</p>
+<div class="resumen"><h2>En pocas palabras</h2><ul>
+<li>El despacho anota casi la misma carga en todos los viajes (unas {num(k['desp_med'],0)} t). No la mide.</li>
+<li>El sensor de carga de cada camión dice que un viaje típico lleva unas {num(k['sens_med'],0)} t.</li>
+<li>En un mes son <b>{num(k['dif_kt'],0)} mil toneladas ({pct(k['dif_pct'])})</b> que no aparecen en el reporte de producción, o bien seis sensores descalibrados en la misma dirección. Con estos datos no se puede saber cuál de los dos números es el correcto; se resuelve comparando una semana contra la balanza de chancadora.</li>
+<li>El combustible, que es una fuente independiente, sube cuando el sensor marca más carga y no cuando el despacho marca más. Eso indica que el sensor sí refleja la carga.</li>
+<li>En el frente de ripios (pala FR01) pasa lo contrario: los camiones salen con menos carga y el carguío tarda casi el doble.</li></ul></div>
 <div class="kpis">
 <div class="k"><b>{num(k['desp_kt'])} kt</b><span>reporta el despacho</span></div>
 <div class="k"><b>{num(k['sens_kt'])} kt</b><span>miden los sensores de carga</span></div>
@@ -100,11 +107,11 @@ h1{{font-size:28px;margin-bottom:4px}}.sub{{color:#4b5563;margin-top:0}}.kpis{{d
 <div class="k"><b>{k['pct_sobre']:.0%}</b><span>de los viajes llevan más de lo que reporta el despacho</span></div>
 </div>
 <p><b>Qué pasa.</b> El despacho le asigna a cada viaje casi el mismo valor (entre {num(k['desp_p5'])} y {num(k['desp_p95'])} t en el 90&nbsp;% de los casos): es un factor fijo, no una medición. Los sensores de carga de los camiones marcan una mediana de {num(k['sens_med'])} t, de forma pareja en los 6 camiones, en los dos turnos y todos los días. Resultado: los reportes de producción basados en el despacho subestiman el movimiento en {pct(k['nfr_pct'])} en todas las palas excepto una.</p>
-<p><b>La excepción va al revés.</b> En la pala FR01 (botadero de ripios) el despacho acredita más de lo que se carga ({pct(k['fr_pct'])}): la mediana real es {num(k['fr_med'])} t, el {k['fr_bajo']:.0%} de sus {k['fr_n']} viajes sale con menos de {BAJO:.0f} t y el carguío tarda {num(k['fr_tcarga'])} min frente a {num(k['otras_tcarga'])} min en las demás palas. Llenar esos camiones como el resto de la flota ahorraría unos {k['fr_viajes']:.0f} viajes al mes (≈{k['fr_horas']:.0f} horas-camión).</p>
+<p><b>La excepción va al revés.</b> En la pala FR01 (botadero de ripios) el despacho acredita más de lo que se carga ({pct(k['fr_pct'])}): la mediana real es {num(k['fr_med'])} t, el {k['fr_bajo']:.0%} de sus {k['fr_n']} viajes sale con menos de {BAJO:.0f} t y el carguío tarda {num(k['fr_tcarga'])} min frente a {num(k['otras_tcarga'])} min en las demás palas. Una parte puede ser normal, porque el ripio es más liviano y el camión se llena de volumen antes de llegar al peso; pero el carguío casi dos veces más largo apunta también a un problema en el frente. Si esos camiones llegaran a la carga típica del resto de la flota serían unos {k['fr_viajes']:.0f} viajes menos al mes (≈{k['fr_horas']:.0f} horas-camión): es un techo, que hay que ajustar con la densidad real del ripio.</p>
 {html_figs}
 <h2>Qué hacer</h2><ol class="acc">
 <li><b>Conciliar antes de corregir.</b> Comparar una semana de toneladas del sensor contra la balanza de chancadora (destinos CHANCADORA_OXI y CHANCADORA_SUL). Si el sensor coincide, reemplazar el factor fijo del despacho por la carga medida del sensor (o, como mínimo, por un factor por pala y material). Si no coincide, recalibrar los sensores: hoy hay dos números de producción y nadie sabe cuál es el bueno.</li>
-<li><b>FR01 / ripios.</b> Revisar con el operador del cargador frontal y supervisión por qué sale el {k['fr_bajo']:.0%} de los camiones con menos de {BAJO:.0f} t; fijar una meta de carga para ese frente y seguirla por turno con el reporte de este repositorio.</li>
+<li><b>FR01 / ripios.</b> Revisar con el operador del cargador frontal y supervisión por qué sale el {k['fr_bajo']:.0%} de los camiones con menos de {BAJO:.0f} t, teniendo en cuenta que el ripio es más liviano; fijar una meta de carga para ese frente y seguirla por turno con el reporte de este repositorio.</li>
 <li><b>Sobrecarga.</b> El {k['pct_alto']:.1%} de los viajes supera {ALTO:.0f} t. Confirmar la capacidad nominal del modelo de camión y aplicar la política de sobrecarga del fabricante (p. ej., 10/10/20) con el umbral correcto; el reporte lo tiene como parámetro.</li>
 <li><b>Datos.</b> Ver la tabla siguiente: sin estos arreglos cualquier indicador de la flota sale sesgado.</li></ol>
 <h2>Problemas de datos encontrados</h2><table><tr><th>Problema</th><th>Efecto</th></tr>

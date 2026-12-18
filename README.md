@@ -4,6 +4,14 @@ Reto técnico GUNJOP · Datos: 1 mes (15 ago – 14 sep 2026) de 6 camiones de a
 
 **Reporte visual:** [`docs/index.html`](docs/index.html) (ábrelo en el navegador).
 
+## En pocas palabras
+
+- El despacho anota casi la misma carga en todos los viajes (unas 211 t). **No la mide.**
+- El sensor de carga de cada camión dice que un viaje típico lleva unas **236 t**.
+- En un mes son **unas 198 mil toneladas (+10,8 %)** que no aparecen en el reporte de producción, o bien seis sensores descalibrados en la misma dirección. Con estos datos no se puede saber cuál de los dos números es el correcto. Se resuelve comparando una semana contra la balanza de chancadora.
+- El combustible, que es una fuente independiente, sube cuando el sensor marca más carga y no cuando el despacho marca más. Eso indica que el sensor sí refleja la carga.
+- En el frente de ripios (pala FR01) pasa lo contrario: los camiones salen con menos carga y el carguío tarda casi el doble.
+
 ## Qué encontré
 
 El valor de `toneladas` que registra el despacho **no es una medición: es un factor casi fijo**. El 90 % de los viajes tiene entre 209,7 y 214,6 t (desviación estándar 2,2 t). En cambio, los sensores de carga de los camiones (`toneladas_reales`) marcan una mediana de **236,4 t**.
@@ -16,14 +24,14 @@ El valor de `toneladas` que registra el despacho **no es una medición: es un fa
 
 - En el **95,5 %** de los viajes el sensor marca más que el despacho.
 - La brecha es pareja en todo: los 6 camiones (medianas de 235,5 a 237,8 t), los dos turnos y todos los días (la diferencia diaria va de +8 % a +14 %). No es un sensor malo ni un evento puntual.
-- **Hay una excepción, y va al revés: la pala FR01 (botadero de ripios).** Ahí el despacho acredita más de lo que se carga (**−7,5 %**). La mediana real es 208 t, el **40 %** de sus 510 viajes sale con menos de 200 t y el carguío tarda 9,8 min, contra unos 5,5 min en las demás palas. Si esos camiones salieran tan llenos como el resto de la flota, se ahorrarían unos **82 viajes al mes (≈ 28 horas-camión)**.
+- **Hay una excepción, y va al revés: la pala FR01 (botadero de ripios).** Ahí el despacho acredita más de lo que se carga (**−7,5 %**). La mediana real es 208 t, el **40 %** de sus 510 viajes sale con menos de 200 t y el carguío tarda 9,8 min, contra unos 5,5 min en las demás palas. Una parte puede ser normal, porque el ripio es más liviano y el camión se llena de volumen antes de llegar al peso. Pero el carguío casi dos veces más largo apunta también a un problema en el frente. Si esos camiones llegaran a la carga típica del resto de la flota, serían unos **82 viajes menos al mes (≈ 28 horas-camión)**. Es un techo: hay que ajustarlo con la densidad real del ripio.
 
 ## Por qué importa
 
 - **Hay dos números de producción y no coinciden.** Todo lo que se calcule con el tonelaje del despacho (productividad por pala o por camión, avance del plan, costo por tonelada, conciliación con planta) arrastra un sesgo de ~11 %. Además, el sesgo no es igual en todas las palas, así que también distorsiona la comparación entre ellas.
 - **Si el sensor tiene razón**, la mina mueve ~200 kt más al mes de lo que reporta, y **el 7,6 % de los viajes pasa de 250 t**: puede haber sobrecarga, con su costo en llantas, estructura y seguridad. Para saberlo falta la capacidad nominal del modelo de camión, que no está en los datos.
 - **Si el despacho tiene razón**, los sensores de los 6 camiones están descalibrados en la misma dirección, y nadie lo sabe.
-- En cualquiera de los dos casos, **en FR01 se pierde capacidad de acarreo**, porque se mueven camiones medio vacíos.
+- En cualquiera de los dos casos, **en FR01 probablemente se pierde capacidad de acarreo**: los camiones salen con menos carga y esperan más en el carguío. Cuánto se pierde depende de la densidad del ripio, que no está en los datos.
 
 ## Cómo lo verifiqué
 

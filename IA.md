@@ -17,14 +17,10 @@ Trabajé con **Claude (Anthropic)** como asistente, conectado a mi PC. La IA esc
 - **Contador de combustible.** Al principio intentó usar el contador acumulado `combustible` para el consumo. Al revisarlo aparecieron reinicios y saltos, así que se cambió por el caudal integrado.
 - **Ralentí.** Calculó el ralentí como porcentaje de muestras. Como el muestreo es irregular entre camiones, ese indicador no es válido y se descartó.
 - **Operadores.** Propuso comparar operadores en FR01, pero la columna `operador` corresponde al conductor del camión, no al operador de la pala, así que no se usó.
+- **FR01 exagerado.** El primer borrador decía que llenando los camiones de FR01 «se ahorrarían» unos 82 viajes al mes, como si fuera seguro. Al revisar se notó que el ripio es más liviano, así que parte de esa carga baja puede ser normal. Ahora la cifra se presenta como un techo que hay que ajustar con la densidad del ripio.
 
 ## Qué revisé y decidí yo
 
-<!-- George: completa esta sección con lo que tú revisaste, cuestionaste o cambiaste. Algunas ideas de qué verificar antes de enviar:
-     - abrir docs/index.html y revisar que cada cifra coincida con el README;
-     - correr tú mismo una consulta de sql/conciliacion.sql en el servidor;
-     - decidir si te quedas con el umbral de 250 t o lo cambias;
-     - pensar qué preguntarías a la mina sobre la capacidad nominal del camión. -->
-
-- Mantener las credenciales y los datos crudos fuera del repositorio (`.env` y `data/` en `.gitignore`).
-- …
+- Mantener las credenciales y los datos crudos fuera del repositorio (`.env` y `data/` en `.gitignore`). La contraseña la escribí yo en `.env`.
+- Consulté a GUNJOP si el repositorio debía ser público o privado antes de subir nada. Me pidieron que fuera público y que lo pudieran entender tanto ellos como el usuario final, así que pedí agregar un resumen en lenguaje simple al inicio del README y del reporte.
+- Pedí revisar si el hallazgo respondía de verdad a la consigna antes de entregarlo. De esa revisión salió la corrección de FR01.
