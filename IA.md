@@ -46,3 +46,12 @@ Al revisar la primera entrega y no estar conforme con puntos sueltos ni con posi
   - Corrí la consulta de coincidencias: de 8 655 viajes con despacho y sensor, en 1 201 el valor `X = 10 × (234,954 − toneladas)` es igual al sensor al décimo de tonelada.
   - Comprobé la fórmula a mano en un viaje al azar: CA24, pala EX04, `toneladas` = 211,834 → 234,954 − 211,834 = 23,12 → × 10 = **231,2 t**, igual a `toneladas_reales` = 231,2 t. En otros viajes X y el sensor difieren (por ejemplo, 249,9 contra 261,6 t), lo que es coherente con que sean dos lecturas distintas de la carga.
   - Corrí `sql/conciliacion.sql` completo y confirmé la alerta del caudalímetro de CA-04 en los 19 días del 27 de agosto al 14 de septiembre.
+- **Preguntas y siguientes pasos.** Las preguntas para la operación y el plan de una semana que están en el README son míos: qué pediría ver del sistema de despacho, la balanza de chancadora como referencia externa y lo que habría que revisar en campo en `FR01` y `CHANCADORA_SUL`.
+
+---
+
+## 4. Cómo fue trabajar con dos IAs
+
+Primero obtuve los datos con Claude y revisamos juntos lo que mostraban; esa fue la primera versión. Después, al leerla, había cosas que no me cuadraban: hice mis observaciones, las discutí con Gemini y cambiamos partes del análisis. Luego le pasé esos cambios a Claude: algunos los validamos y otros los descartamos. Al final cada uno dio su punto de vista (Claude, Gemini y yo) hasta que coincidimos en lo que quedó.
+
+Me sorprendió lo bien que funcionó coordinar a los dos agentes y lo grande que es su capacidad para proponer soluciones, hacer auditorías y ayudar a redactar y corregir fallos en los reportes finales. También me quedó claro que cada uno, por separado, se equivocó en cosas que el otro sí vio (secciones 1 y 2), así que contrastarlos y verificar yo mismo contra los datos fue necesario.

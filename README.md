@@ -94,6 +94,22 @@ Mientras las otras 8 palas mantienen medianas reales entre **233,8 y 239,0 t** (
 
 ---
 
+## Preguntas para la operación
+
+Los datos no bastan para cerrar el diagnóstico. Antes de cambiar el reporte oficial, esto es lo que le preguntaría a la mina:
+
+1. **Sistema de despacho (ETL).** Ver la línea de configuración o el script donde se calcula `toneladas` y aparece 234,954. ¿Qué es exactamente la variable X que se multiplica por 0,10 y se resta? ¿Se quiso descontar un 10 % por humedad o por material pegado en la tolva (*carryback*) y, por error, se restó al factor fijo?
+2. **Camión y referencia externa.** ¿Qué modelo exacto de camión y tolva usan, para conocer su capacidad nominal oficial en lugar de suponerla? ¿Qué tonelaje marcó la balanza de faja en `CHANCADORA_OXI` y `CHANCADORA_SUL` esos mismos días, para saber si los sensores de los camiones tienen un desfase sistemático?
+3. **Frente `FR01` (ripios).** ¿Cuál es la densidad aparente del ripio que se carga ahí? ¿El camión ya sale lleno de volumen con ~208 t? ¿Qué pasa físicamente en esa cancha para que el carguío tarde 9,8 min contra 5,5 min en las demás palas: el tamaño del cargador frontal, una maniobra estrecha, material compactado?
+
+## Qué haría con una semana más
+
+- Cruzar una semana de descargas en chancadora contra el pesómetro de planta para calibrar cada uno de los 6 sensores antes de cambiar el reporte oficial.
+- Montar una alerta automática diaria de salud de los sensores a bordo, que distinga un camión sin cobertura GPS de uno con el sensor congelado en cero mientras se mueve.
+- Revisar la operación en `CHANCADORA_SUL`, donde más de la mitad de las descargas tarda más de 5 minutos.
+
+---
+
 ## Qué revisé y descarté como hallazgo principal
 
 - **Contador acumulado `combustible`:** tiene reinicios y saltos masivos (en `CA-23` la suma de diferencias es `−581 mil L`; en `CA-01` y `CA-24` salta a `11,3 millones`). Se usó únicamente `caudal` integrado sobre `dt ≤ 60 s`.
