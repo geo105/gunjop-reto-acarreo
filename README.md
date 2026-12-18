@@ -2,7 +2,7 @@
 
 Reto técnico GUNJOP · Datos: 1 mes (15 ago – 14 sep 2026) de 6 camiones de acarreo, tablas `ciclos` (8 747 viajes) y `telemetria` (2,26 M registros).
 
-**Reporte visual:** [`docs/index.html`](docs/index.html) (ábrelo en el navegador).
+**Reporte visual:** https://geo105.github.io/gunjop-reto-acarreo/ (fuente: [`docs/index.html`](docs/index.html)).
 
 ## En pocas palabras
 
